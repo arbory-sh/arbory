@@ -1,0 +1,50 @@
+{
+  "source_runtime": "openclaw",
+  "target_runtime": "openbot",
+  "agent_uid": "019b1234-5678-7000-8000-0000000000bb",
+  "agent_name": "Scout",
+  "generated_at": "2026-12-16T09:00:00.000Z",
+  "mappings": [
+    {
+      "slot": "instructions",
+      "source_path": "AGENTS.md",
+      "target_path": "agents/scout/AGENTS.md",
+      "fidelity": "exact",
+      "note": "Preserved agent instructions markdown"
+    },
+    {
+      "slot": "memory_curated",
+      "source_path": "MEMORY.md",
+      "target_path": "agents/scout/memories.jsonl",
+      "fidelity": "adapted",
+      "note": "Converted Markdown memory entries into OpenBot memories JSONL"
+    },
+    {
+      "slot": "skill",
+      "source_path": "skills/web-digest/SKILL.md",
+      "target_path": "agents/scout/skills/web-digest/SKILL.md",
+      "fidelity": "exact",
+      "note": "Portable Agent Skill"
+    },
+    {
+      "slot": "runtime_asset",
+      "source_path": "cache/legacy.bin",
+      "target_path": null,
+      "fidelity": "omitted",
+      "note": "Runtime-specific binary cache omitted"
+    }
+  ],
+  "warnings": [
+    "Quarantined MEMORY.md was imported only after explicit confirmation."
+  ],
+  "unrestorable": [
+    {
+      "category": "openbot_model_and_mcp_bindings",
+      "summary": "Model provider sign-ins and MCP server secrets are never exported; select the agent's model and reconnect MCP servers inside OpenBot after import."
+    }
+  ],
+  "next_steps": [
+    "Open OpenBot -> Server Settings -> Transfer / Import and select the generated .zip archive.",
+    "Review the imported agent preview, assign your preferred provider/model, and reconnect any MCP servers."
+  ]
+}

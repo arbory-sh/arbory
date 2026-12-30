@@ -1,0 +1,29 @@
+{
+  "name": "@arbory/adapter-buzz",
+  "version": "0.1.2",
+  "description": "Arbory export & import adapter for Block Buzz (buzz-persona packs + NIP-AP kind:30175 + NIP-AE kind:30174 engrams, strictly excluding Nostr nsec keys).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@arbory/core": "workspace:*",
+    "@arbory/scanner": "workspace:*",
+    "nostr-tools": "^2.10.4",
+    "yaml": "^2.7.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.14",
+    "ws": "^8.18.0"
+  }
+}

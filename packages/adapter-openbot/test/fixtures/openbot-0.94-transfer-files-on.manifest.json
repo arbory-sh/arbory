@@ -1,0 +1,345 @@
+{
+  "format": "openbot-instance-transfer",
+  "version": 1,
+  "source": {
+    "appVersion": "0.94.0",
+    "exportedAt": "2026-12-22T09:07:39.651Z"
+  },
+  "agents": [
+    {
+      "key": "agent-84f82859-904f-4dc0-bb2d-e04af185a828",
+      "name": "Atlas",
+      "title": "Research Lead",
+      "description": "Synthetic profile description for Atlas: summarize technical docs.",
+      "avatarSeed": "atlas",
+      "avatarHue": null,
+      "avatar": null,
+      "provider": "codex",
+      "model": "gpt-5.4",
+      "reasoningEffort": "medium",
+      "notifications": true,
+      "skills": [
+        "agents/agent-84f82859-904f-4dc0-bb2d-e04af185a828/skills/atlas-report",
+        "agents/agent-84f82859-904f-4dc0-bb2d-e04af185a828/skills/atlas-search"
+      ],
+      "files": "agents/agent-84f82859-904f-4dc0-bb2d-e04af185a828/workspace",
+      "routines": [
+        {
+          "key": "64f4e292-3a61-49fa-bc9b-fd84a0b71e54",
+          "name": "Atlas Daily Digest",
+          "instruction": "Run daily synthetic digest for Atlas.",
+          "active": true,
+          "timezone": "UTC",
+          "schedule": {
+            "kind": "daily",
+            "time": "09:00"
+          },
+          "limitPolicy": "wait",
+          "missedPolicy": "skip",
+          "runIn": "chat"
+        }
+      ],
+      "oneTimeRoutines": [
+        {
+          "key": "2e734206-f05b-4911-af11-ee0bf332a8eb",
+          "name": "Atlas One-Time Audit",
+          "instruction": "Run one-time audit for Atlas.",
+          "active": true,
+          "timezone": "UTC",
+          "schedule": {
+            "kind": "once",
+            "date": "2026-12-28",
+            "time": "14:30"
+          },
+          "limitPolicy": "wait",
+          "missedPolicy": "run-once",
+          "runIn": "chat"
+        }
+      ],
+      "memories": [
+        {
+          "text": "Atlas essential memory: always cite synthetic sources.",
+          "inclusion": "essential"
+        },
+        {
+          "text": "Atlas searchable memory: prefers UTC timestamps.",
+          "inclusion": "searchable"
+        },
+        {
+          "text": "Atlas default memory: uses metric units."
+        }
+      ],
+      "archivedMemories": [
+        "Atlas archived memory: retired 2025 synthetic rule."
+      ],
+      "webhookRoutines": [
+        {
+          "key": "0f30b5c4-9ce6-4b71-8b99-fc99eb663597",
+          "name": "Atlas Webhook Trigger",
+          "instruction": "Handle webhook event for Atlas.",
+          "active": true,
+          "timezone": "UTC",
+          "eventType": "synthetic.alert",
+          "filters": [
+            {
+              "pointer": "/severity",
+              "value": "high"
+            }
+          ],
+          "limitPolicy": "wait",
+          "missedPolicy": "skip",
+          "runIn": "chat"
+        }
+      ]
+    },
+    {
+      "key": "agent-6f05d471-f978-4515-91fc-59be54a0c89e",
+      "name": "Beacon",
+      "title": "Ops Engineer",
+      "description": "Synthetic profile description for Beacon: monitor synthetic alerts.",
+      "avatarSeed": "beacon",
+      "avatarHue": null,
+      "avatar": null,
+      "provider": "codex",
+      "model": "gpt-5.4",
+      "reasoningEffort": "medium",
+      "notifications": true,
+      "skills": [
+        "agents/agent-6f05d471-f978-4515-91fc-59be54a0c89e/skills/beacon-report",
+        "agents/agent-6f05d471-f978-4515-91fc-59be54a0c89e/skills/beacon-search"
+      ],
+      "files": "agents/agent-6f05d471-f978-4515-91fc-59be54a0c89e/workspace",
+      "routines": [
+        {
+          "key": "57e57551-778f-4273-8c69-5a7de6aa36f7",
+          "name": "Beacon Daily Digest",
+          "instruction": "Run daily synthetic digest for Beacon.",
+          "active": true,
+          "timezone": "UTC",
+          "schedule": {
+            "kind": "daily",
+            "time": "10:00"
+          },
+          "limitPolicy": "wait",
+          "missedPolicy": "skip",
+          "runIn": "chat"
+        }
+      ],
+      "oneTimeRoutines": [
+        {
+          "key": "8e139255-925e-491d-9ccd-40f261561626",
+          "name": "Beacon One-Time Audit",
+          "instruction": "Run one-time audit for Beacon.",
+          "active": true,
+          "timezone": "UTC",
+          "schedule": {
+            "kind": "once",
+            "date": "2026-12-29",
+            "time": "14:30"
+          },
+          "limitPolicy": "wait",
+          "missedPolicy": "run-once",
+          "runIn": "chat"
+        }
+      ],
+      "memories": [
+        {
+          "text": "Beacon searchable memory: prefers UTC timestamps.",
+          "inclusion": "searchable"
+        },
+        {
+          "text": "Beacon default memory: uses metric units."
+        },
+        {
+          "text": "Beacon essential memory: always cite synthetic sources.",
+          "inclusion": "essential"
+        }
+      ],
+      "archivedMemories": [
+        "Beacon archived memory: retired 2025 synthetic rule."
+      ],
+      "webhookRoutines": [
+        {
+          "key": "3e708ecb-1269-4e66-ace8-027b48b5f3ee",
+          "name": "Beacon Webhook Trigger",
+          "instruction": "Handle webhook event for Beacon.",
+          "active": true,
+          "timezone": "UTC",
+          "eventType": "synthetic.alert",
+          "filters": [
+            {
+              "pointer": "/severity",
+              "value": "high"
+            }
+          ],
+          "limitPolicy": "wait",
+          "missedPolicy": "skip",
+          "runIn": "chat"
+        }
+      ]
+    },
+    {
+      "key": "agent-3e34275a-c097-4376-8a10-e63bbb4a7087",
+      "name": "Cipher",
+      "title": "Security Auditor",
+      "description": "Synthetic profile description for Cipher: audit synthetic configs.",
+      "avatarSeed": "cipher",
+      "avatarHue": null,
+      "avatar": null,
+      "provider": "codex",
+      "model": "gpt-5.4",
+      "reasoningEffort": "medium",
+      "notifications": true,
+      "skills": [
+        "agents/agent-3e34275a-c097-4376-8a10-e63bbb4a7087/skills/cipher-report",
+        "agents/agent-3e34275a-c097-4376-8a10-e63bbb4a7087/skills/cipher-search"
+      ],
+      "files": "agents/agent-3e34275a-c097-4376-8a10-e63bbb4a7087/workspace",
+      "routines": [
+        {
+          "key": "baa4a6bd-15ac-455a-91c1-f4ba01d9e77e",
+          "name": "Cipher Daily Digest",
+          "instruction": "Run daily synthetic digest for Cipher.",
+          "active": true,
+          "timezone": "UTC",
+          "schedule": {
+            "kind": "daily",
+            "time": "11:00"
+          },
+          "limitPolicy": "wait",
+          "missedPolicy": "skip",
+          "runIn": "chat"
+        }
+      ],
+      "oneTimeRoutines": [
+        {
+          "key": "a30a9004-1a08-4e48-abfb-16b0df7f255d",
+          "name": "Cipher One-Time Audit",
+          "instruction": "Run one-time audit for Cipher.",
+          "active": true,
+          "timezone": "UTC",
+          "schedule": {
+            "kind": "once",
+            "date": "2026-12-30",
+            "time": "14:30"
+          },
+          "limitPolicy": "wait",
+          "missedPolicy": "run-once",
+          "runIn": "chat"
+        }
+      ],
+      "memories": [
+        {
+          "text": "Cipher default memory: uses metric units."
+        },
+        {
+          "text": "Cipher searchable memory: prefers UTC timestamps.",
+          "inclusion": "searchable"
+        },
+        {
+          "text": "Cipher essential memory: always cite synthetic sources.",
+          "inclusion": "essential"
+        }
+      ],
+      "archivedMemories": [
+        "Cipher archived memory: retired 2025 synthetic rule."
+      ],
+      "webhookRoutines": [
+        {
+          "key": "9f037f7d-c127-4b00-9189-5fe9e9faab2b",
+          "name": "Cipher Webhook Trigger",
+          "instruction": "Handle webhook event for Cipher.",
+          "active": true,
+          "timezone": "UTC",
+          "eventType": "synthetic.alert",
+          "filters": [
+            {
+              "pointer": "/severity",
+              "value": "high"
+            }
+          ],
+          "limitPolicy": "wait",
+          "missedPolicy": "skip",
+          "runIn": "chat"
+        }
+      ]
+    }
+  ],
+  "settings": {
+    "mcpServers": [
+      {
+        "id": "",
+        "name": "synth-http-server",
+        "transport": "http",
+        "enabled": true,
+        "command": "",
+        "args": [],
+        "env": [],
+        "envPassthrough": [],
+        "workingDirectory": "",
+        "url": "https://mcp.synthetic.invalid",
+        "headers": [
+          {
+            "key": "Authorization",
+            "value": ""
+          },
+          {
+            "key": "X-Custom-Header",
+            "value": ""
+          }
+        ]
+      },
+      {
+        "id": "",
+        "name": "synth-stdio-server",
+        "transport": "stdio",
+        "enabled": true,
+        "command": "node",
+        "args": [
+          "server.js",
+          "--api-key",
+          "",
+          "--token="
+        ],
+        "env": [
+          {
+            "key": "SYNTH_API_KEY",
+            "value": ""
+          }
+        ],
+        "envPassthrough": [
+          "SYNTH_PASS_VAR"
+        ],
+        "workingDirectory": "/tmp/synth",
+        "url": "",
+        "headers": []
+      }
+    ],
+    "customProviders": [
+      {
+        "id": "synth-provider",
+        "name": "Synth LLM",
+        "baseUrl": "https://llm.synthetic.invalid/v1",
+        "models": [
+          {
+            "id": "synth-model-1",
+            "name": "Synth Model 1"
+          }
+        ],
+        "needsApiKey": true
+      }
+    ],
+    "customAgents": [],
+    "sidebarSections": [],
+    "routineFlows": [],
+    "cleared": [
+      "synth-http-server",
+      "synth-stdio-server",
+      "Synth LLM"
+    ]
+  },
+  "shared": null,
+  "signedIn": [
+    "codex"
+  ]
+}

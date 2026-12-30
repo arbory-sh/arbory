@@ -1,0 +1,19 @@
+{
+  "source_runtime": "openclaw",
+  "target_runtime": "openbot",
+  "agent_uid": "019b1234-5678-7000-8000-0000000000bb",
+  "agent_name": "Scout",
+  "generated_at": "2026-12-16T09:00:00.000Z",
+  "mappings": [
+    {
+      "slot": "instructions",
+      "source_path": "AGENTS.md",
+      "target_path": "agents/scout/AGENTS.md",
+      "fidelity": "approximate",
+      "note": "Invalid fidelity enum value for schema validation test"
+    }
+  ],
+  "warnings": [],
+  "unrestorable": [],
+  "next_steps": []
+}

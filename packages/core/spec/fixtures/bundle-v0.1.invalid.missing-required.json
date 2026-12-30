@@ -1,0 +1,18 @@
+{
+  "format": "arbory-bundle",
+  "version": "0.1",
+  "snapshot_id": "019b1234-5678-7000-8000-000000000004",
+  "parent_snapshot_id": null,
+  "agent_uid": "019b1234-5678-7000-8000-0000000000dd",
+  "created_at": "2026-12-16T00:00:00.000Z",
+  "status": "complete",
+  "source": {
+    "runtime": "generic"
+  },
+  "agent": {
+    "name": "missing-fields-agent",
+    "display_name": "Missing Fields Agent"
+  },
+  "skipped": [],
+  "unrestorable": []
+}

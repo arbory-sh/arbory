@@ -1,0 +1,28 @@
+{
+  "name": "@arbory/move",
+  "version": "0.1.2",
+  "description": "Shared move-list preview and copy-comparison engine across OpenClaw, OpenBot, and Buzz.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@arbory/adapter-buzz": "workspace:*",
+    "@arbory/adapter-openbot": "workspace:*",
+    "@arbory/adapter-openclaw": "workspace:*",
+    "@arbory/core": "workspace:*"
+  },
+  "devDependencies": {
+    "fflate": "^0.8.2"
+  }
+}

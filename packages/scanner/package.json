@@ -1,0 +1,22 @@
+{
+  "name": "@arbory/scanner",
+  "version": "0.1.2",
+  "description": "Arbory client-side secret exclusion and scanning gate (zero secret echo, fail-closed interactive & single-file daemon holdback).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@arbory/core": "workspace:*"
+  }
+}

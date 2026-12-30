@@ -1,0 +1,43 @@
+{
+  "source_runtime": "openclaw",
+  "target_runtime": "buzz",
+  "agent_uid": "019b1234-5678-7000-8000-0000000000bb",
+  "agent_name": "Scout",
+  "generated_at": "2026-12-16T09:15:00.000Z",
+  "mappings": [
+    {
+      "slot": "persona",
+      "source_path": "SOUL.md",
+      "target_path": "personas/scout.persona.md",
+      "fidelity": "adapted",
+      "note": "Combined into Buzz .persona.md system prompt body"
+    },
+    {
+      "slot": "memory_daily",
+      "source_path": "memory/2026-12-16.md",
+      "target_path": "buzz-nip-ae-engrams.jsonl#daily-2026-12-16",
+      "fidelity": "lossy",
+      "note": "Split across NIP-AE engrams to fit NIP-44 plaintext ceiling"
+    },
+    {
+      "slot": "skill_learned",
+      "source_path": "workshop-skills/note-linker/SKILL.md",
+      "target_path": "skills/note-linker/SKILL.md",
+      "fidelity": "adapted",
+      "note": "OpenClaw learned skill exported as Buzz skill"
+    }
+  ],
+  "warnings": [
+    "Memory file memory/2026-12-16.md exceeded NIP-44 limit and was split into multiple engrams."
+  ],
+  "unrestorable": [
+    {
+      "category": "nostr_keypair_binding",
+      "summary": "Bundles never carry Nostr private keys (nsec). Sign and publish events locally using your owner/agent keypair."
+    }
+  ],
+  "next_steps": [
+    "Install the generated Buzz Persona Pack directory.",
+    "Optionally sign and publish NIP-AP/NIP-AE events using your local Nostr keypair."
+  ]
+}

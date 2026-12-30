@@ -1,0 +1,130 @@
+{
+  "format": "arbory-bundle",
+  "version": "0.1",
+  "snapshot_id": "019b1234-5678-7000-8000-000000000002",
+  "parent_snapshot_id": "019b1234-5678-7000-8000-000000000001",
+  "agent_uid": "019b1234-5678-7000-8000-0000000000bb",
+  "created_at": "2026-12-16T08:30:00.000Z",
+  "status": "incomplete_secret_blocked",
+  "message": "Pre-migration snapshot with quarantined memory and skill entries",
+  "actor": {
+    "kind": "daemon",
+    "host_id": "workstation-linux-01",
+    "user_id": "user-0001"
+  },
+  "source": {
+    "runtime": "openclaw",
+    "runtime_version": "2026.12.1",
+    "runtime_agent_id": "main",
+    "workspace_label": "research-assistant",
+    "host_name": "workstation-linux-01"
+  },
+  "agent": {
+    "name": "scout",
+    "display_name": "Scout",
+    "title": "Research & Triage Agent",
+    "description": "Synthesizes daily research notes and tracks follow-up tasks.",
+    "emoji": "🧭",
+    "theme": "slate",
+    "avatar_path": "workspace/avatar.png",
+    "identity_config_override": false,
+    "model": "claude-sonnet-4-5",
+    "provider": "anthropic",
+    "runtime_hint": "openclaw-gateway",
+    "skill_allowlist": ["web-digest", "note-linker"],
+    "declared_plugins": ["memory-lancedb"],
+    "declared_mcp_servers": ["filesystem", "calendar-readonly"],
+    "channel_types": ["slack", "webchat"],
+    "routines_metadata": [
+      {
+        "name": "daily-brief",
+        "instruction": "Summarize yesterday's notes into memory/2026-12-16.md.",
+        "active": true,
+        "timezone": "UTC",
+        "schedule": { "cron": "0 8 * * *" }
+      }
+    ],
+    "buzz_npub": null,
+    "buzz_relay_url": null
+  },
+  "files": [
+    {
+      "bundle_path": "learned-skills/note-linker/SKILL.md",
+      "runtime_path": "workshop-skills/note-linker/SKILL.md",
+      "slot": "skill_learned",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "bytes": 412,
+      "executable": false,
+      "mime_type": "text/markdown",
+      "trust_state": "trusted",
+      "skill_name": "note-linker",
+      "engram_slug": null
+    },
+    {
+      "bundle_path": "workspace/AGENTS.md",
+      "runtime_path": "AGENTS.md",
+      "slot": "instructions",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "bytes": 1024,
+      "executable": false,
+      "mime_type": "text/markdown",
+      "trust_state": "trusted",
+      "skill_name": null,
+      "engram_slug": null
+    },
+    {
+      "bundle_path": "workspace/MEMORY.md",
+      "runtime_path": "MEMORY.md",
+      "slot": "memory_curated",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "bytes": 680,
+      "executable": false,
+      "mime_type": "text/markdown",
+      "trust_state": "quarantined",
+      "skill_name": null,
+      "engram_slug": null
+    },
+    {
+      "bundle_path": "workspace/memory/2026-12-16.md",
+      "runtime_path": "memory/2026-12-16.md",
+      "slot": "memory_daily",
+      "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+      "bytes": 256,
+      "executable": false,
+      "mime_type": "text/markdown",
+      "trust_state": "trusted",
+      "skill_name": null,
+      "engram_slug": null
+    },
+    {
+      "bundle_path": "workspace/skills/web-digest/run.sh",
+      "runtime_path": "skills/web-digest/run.sh",
+      "slot": "skill",
+      "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "bytes": 128,
+      "executable": true,
+      "mime_type": "text/x-shellscript",
+      "trust_state": "trusted",
+      "skill_name": "web-digest",
+      "engram_slug": null
+    }
+  ],
+  "skipped": [
+    {
+      "path": "workspace/.env.local",
+      "reason": "secret_blocked",
+      "detail": "Detected provider credential pattern; excluded from snapshot."
+    },
+    {
+      "path": "workspace/cache/embeddings.sqlite",
+      "reason": "excluded_by_adapter",
+      "detail": "Derived SQLite index is excluded by OpenClaw adapter."
+    }
+  ],
+  "unrestorable": [
+    {
+      "category": "runtime_credentials",
+      "summary": "Provider API keys and OAuth sessions in openclaw.json are never exported and must be re-bound on target."
+    }
+  ]
+}

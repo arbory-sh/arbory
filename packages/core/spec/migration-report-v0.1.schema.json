@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arbory.sh/schemas/migration-report-v0.1.schema.json",
+  "title": "Arbory Migration Compatibility Report v0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "source_runtime",
+    "target_runtime",
+    "agent_uid",
+    "agent_name",
+    "generated_at",
+    "mappings",
+    "warnings",
+    "unrestorable",
+    "next_steps"
+  ],
+  "properties": {
+    "source_runtime": {
+      "type": "string",
+      "enum": ["openclaw", "openbot", "buzz", "generic"]
+    },
+    "target_runtime": {
+      "type": "string",
+      "enum": ["openclaw", "openbot", "buzz", "generic"]
+    },
+    "agent_uid": {
+      "type": "string",
+      "minLength": 8
+    },
+    "agent_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "mappings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["slot", "source_path", "target_path", "fidelity", "note"],
+        "properties": {
+          "slot": { "type": "string", "minLength": 1 },
+          "source_path": { "type": "string", "minLength": 1 },
+          "target_path": { "type": ["string", "null"] },
+          "fidelity": {
+            "type": "string",
+            "enum": ["exact", "adapted", "lossy", "omitted"]
+          },
+          "note": { "type": "string" }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "unrestorable": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["category", "summary"],
+        "properties": {
+          "category": { "type": "string", "minLength": 1 },
+          "summary": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "next_steps": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

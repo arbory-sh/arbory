@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arbory.sh/schemas/arbory-bundle-v0.1.schema.json",
+  "title": "Arbory Bundle Manifest v0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "snapshot_id",
+    "parent_snapshot_id",
+    "agent_uid",
+    "created_at",
+    "status",
+    "actor",
+    "source",
+    "agent",
+    "files",
+    "skipped",
+    "unrestorable"
+  ],
+  "properties": {
+    "format": { "const": "arbory-bundle" },
+    "version": { "const": "0.1" },
+    "snapshot_id": { "type": "string", "minLength": 8 },
+    "parent_snapshot_id": { "type": ["string", "null"], "minLength": 8 },
+    "agent_uid": { "type": "string", "minLength": 8 },
+    "created_at": { "type": "string", "format": "date-time" },
+    "status": { "type": "string", "enum": ["complete", "incomplete_secret_blocked"] },
+    "message": { "type": ["string", "null"] },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["cli", "daemon", "web", "migration"] },
+        "host_id": { "type": ["string", "null"] },
+        "user_id": { "type": ["string", "null"] }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runtime"],
+      "properties": {
+        "runtime": { "type": "string", "enum": ["openclaw", "openbot", "buzz", "generic"] },
+        "runtime_version": { "type": ["string", "null"] },
+        "runtime_agent_id": { "type": ["string", "null"] },
+        "workspace_label": { "type": ["string", "null"] },
+        "host_name": { "type": ["string", "null"] },
+        "exported_at": { "type": ["string", "null"], "format": "date-time" },
+        "machine_id": { "type": ["string", "null"] }
+      }
+    },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "display_name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "display_name": { "type": "string", "minLength": 1 },
+        "title": { "type": ["string", "null"] },
+        "description": { "type": ["string", "null"] },
+        "emoji": { "type": ["string", "null"] },
+        "theme": { "type": ["string", "null"] },
+        "avatar_path": { "type": ["string", "null"] },
+        "identity_config_override": { "type": "boolean" },
+        "model": { "type": ["string", "null"] },
+        "provider": { "type": ["string", "null"] },
+        "runtime_hint": { "type": ["string", "null"] },
+        "skill_allowlist": { "type": "array", "items": { "type": "string" } },
+        "declared_plugins": { "type": "array", "items": { "type": "string" } },
+        "declared_mcp_servers": { "type": "array", "items": { "type": "string" } },
+        "channel_types": { "type": "array", "items": { "type": "string" } },
+        "routines_metadata": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "instruction"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "instruction": { "type": "string" },
+              "active": { "type": "boolean" },
+              "timezone": { "type": ["string", "null"] },
+              "schedule": {}
+            }
+          }
+        },
+        "buzz_npub": { "type": ["string", "null"] },
+        "buzz_relay_url": { "type": ["string", "null"] }
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["bundle_path", "runtime_path", "slot", "sha256", "bytes", "executable", "trust_state"],
+        "properties": {
+          "bundle_path": { "type": "string", "minLength": 1 },
+          "runtime_path": { "type": "string", "minLength": 1 },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "identity",
+              "instructions",
+              "persona",
+              "user_model",
+              "memory_curated",
+              "memory_daily",
+              "memory_engram",
+              "skill",
+              "skill_learned",
+              "avatar",
+              "runtime_asset"
+            ]
+          },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "bytes": { "type": "integer", "minimum": 0 },
+          "executable": { "type": "boolean" },
+          "mime_type": { "type": ["string", "null"] },
+          "trust_state": { "type": "string", "enum": ["trusted", "quarantined", "unknown"] },
+          "skill_name": { "type": ["string", "null"] },
+          "engram_slug": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "reason"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "excluded_by_adapter",
+              "excluded_by_ignore",
+              "secret_blocked",
+              "outside_allowlist",
+              "symlink_escape",
+              "size_limit",
+              "external_shared_reference"
+            ]
+          },
+          "detail": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "unrestorable": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["category", "summary"],
+        "properties": {
+          "category": { "type": "string", "minLength": 1 },
+          "summary": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

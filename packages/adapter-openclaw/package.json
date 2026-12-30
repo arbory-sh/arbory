@@ -1,0 +1,24 @@
+{
+  "name": "@arbory/adapter-openclaw",
+  "version": "0.1.2",
+  "description": "Arbory runtime adapter for OpenClaw (discovery, JSON5 metadata extraction, workspace + workshop-skills capture, offline restore with trust-laundering protection).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@arbory/core": "workspace:*",
+    "@arbory/scanner": "workspace:*",
+    "json5": "^2.2.3"
+  }
+}

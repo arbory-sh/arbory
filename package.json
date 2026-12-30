@@ -1,0 +1,26 @@
+{
+  "name": "arbory-workspace",
+  "private": true,
+  "version": "0.1.2",
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "cli": "pnpm --filter @arbory/cli exec tsx src/bin.ts",
+    "pack:cli": "node scripts/pack-cli.mjs",
+    "measure:memory": "node scripts/measure-package-memory.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.5"
+  },
+  "engines": {
+    "node": "^22.13.0 || >=23.4.0"
+  },
+  "repository": "https://github.com/arbory-sh/arbory"
+}

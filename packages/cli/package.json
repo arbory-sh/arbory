@@ -1,0 +1,34 @@
+{
+  "name": "@arbory/cli",
+  "version": "0.1.2",
+  "description": "Arbory CLI and local sync daemon: find, back up, check and restore AI agents offline, with optional Arbory Cloud sync.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "arbory": "./dist/bin.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@arbory/adapter-buzz": "workspace:*",
+    "@arbory/adapter-openbot": "workspace:*",
+    "@arbory/adapter-openclaw": "workspace:*",
+    "@arbory/core": "workspace:*",
+    "@arbory/move": "workspace:*",
+    "@arbory/scanner": "workspace:*",
+    "commander": "^13.1.0"
+  },
+  "devDependencies": {
+    "fflate": "^0.8.2"
+  }
+}

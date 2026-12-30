@@ -1,0 +1,33 @@
+{
+  "format": "arbory-bundle",
+  "version": "0.1",
+  "snapshot_id": "019b1234-5678-7000-8000-000000000003",
+  "parent_snapshot_id": null,
+  "agent_uid": "019b1234-5678-7000-8000-0000000000cc",
+  "created_at": "2026-12-16T00:00:00.000Z",
+  "status": "complete",
+  "message": null,
+  "actor": {
+    "kind": "cli"
+  },
+  "source": {
+    "runtime": "generic"
+  },
+  "agent": {
+    "name": "bad-sha-agent",
+    "display_name": "Bad SHA Agent"
+  },
+  "files": [
+    {
+      "bundle_path": "workspace/AGENTS.md",
+      "runtime_path": "AGENTS.md",
+      "slot": "instructions",
+      "sha256": "INVALID_SHA256_NOT_HEX",
+      "bytes": 42,
+      "executable": false,
+      "trust_state": "trusted"
+    }
+  ],
+  "skipped": [],
+  "unrestorable": []
+}
