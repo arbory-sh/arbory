@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { CollectionResult } from "@arbory/core";
 import {
   formatSecretFindings,
+  isEnvOrTemplateReference,
   isHardBlockedFilePath,
   loadArboryIgnore,
   matchesIgnorePattern,
@@ -2508,4 +2510,262 @@ describe("OpenClaw scheduled jobs scanning", () => {
     expect(outcome.findings.every((f) => !f.description.includes("(scheduled job"))).toBe(true);
     expect(JSON.stringify(outcome.findings)).not.toContain(ghToken);
   });
+});
+
+describe("line checks are linear", () => {
+  // Assembled at run time so that static repository scanners do not read the fixtures as secrets.
+  const value = ["aB3dE5fG7h", "I9jK1lM3nQ"].join("");
+  const otherValue = ["Zq8Wx2Cv6B", "n4Mm0Lk9Jh"].join("");
+  const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+  const scan = (text: string) => scanTextForSecrets("notes.md", text);
+  const hashes = (text: string, ruleId: string) =>
+    scan(text)
+      .filter((f) => f.rule_id === ruleId)
+      .map((f) => f.match_hash);
+  const repeatTo = (unit: string, size: number) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
+
+  it("reads op and vault references to their last visible character", () => {
+    for (const reference of ["op://vault/item", "op://vault/my item  ", "vault:kv/app", `op://x${" ".repeat(50)}y`]) {
+      expect(isEnvOrTemplateReference(reference)).toBe(true);
+    }
+    for (const text of ["op:// item", "vault: kv", "op://x\u2028y", "see op://x"]) {
+      expect(isEnvOrTemplateReference(text)).toBe(false);
+    }
+  });
+
+  it.each([
+    ["${}", true],
+    ["{{}}", true],
+    ["$()", true],
+    ["${a}", false],
+    ["${${}", false],
+    ["{{{a}}", false],
+    ["{{a}b}}", true],
+    ["{{a}b{{c}}", false],
+  ])("treats %s inside a value as a reference only when it is a closed template span", (span, reported) => {
+    expect(hashes(`--token=${value}${span}`, "cli-flag-secret").length > 0).toBe(reported);
+  });
+
+  it("applies the closed span rule to npmrc values and backtick values", () => {
+    expect(hashes(`_authToken=${value}\${}`, "npmrc-auth-token")).toHaveLength(1);
+    expect(hashes(`_authToken=${value}{{a}}`, "npmrc-auth-token")).toHaveLength(0);
+    expect(hashes(`_password=${value}{{}}`, "npmrc-password")).toHaveLength(1);
+    expect(hashes(`_password=${value}\${a}`, "npmrc-password")).toHaveLength(0);
+    expect(hashes(`token=\`${value}\${}\``, "generic-secret-assignment")).toHaveLength(1);
+    expect(hashes(`token=\`${value}\${a}\``, "generic-secret-assignment")).toHaveLength(0);
+  });
+
+  it("skips an assignment only while an opener before it is still open", () => {
+    expect(hashes(`\${a} token=${value}`, "generic-secret-assignment")).toHaveLength(1);
+    expect(hashes(`\${ } {{ } token=${value}`, "generic-secret-assignment")).toHaveLength(1);
+    expect(hashes(`\${a token=${value}`, "generic-secret-assignment")).toHaveLength(0);
+    expect(hashes(`} {{ token=${value}`, "generic-secret-assignment")).toHaveLength(0);
+  });
+
+  it("needs the word curl before the flag", () => {
+    const flag = `-u svc:${value}`;
+    expect(hashes(`curl ${flag} https://api.internal.net`, "curl-basic-auth")).toHaveLength(1);
+    expect(hashes(`x=1; curl -s ${flag}`, "curl-basic-auth")).toHaveLength(1);
+    expect(hashes(`run ${flag} then curl`, "curl-basic-auth")).toHaveLength(0);
+    expect(hashes(`mycurl ${flag}`, "curl-basic-auth")).toHaveLength(0);
+  });
+
+  it("uses the end of the line to tell a type annotation from a value", () => {
+    const name = ["SessionKeyMater", "ialDescriptor"].join("");
+    expect(hashes(`secret: ${name}`, "generic-secret-assignment")).toHaveLength(1);
+    expect(hashes(`secret: ${name}; other: 1;  `, "generic-secret-assignment")).toHaveLength(0);
+  });
+
+  it("finds sshpass passwords after other arguments and keeps nested ones", () => {
+    expect(hashes(`sshpass -p ${value} ssh root@host`, "cli-flag-secret")).toContain(hash(value));
+    expect(hashes(`sshpass -f "a file" -e -p'${value}' ssh host`, "cli-flag-secret")).toContain(hash(value));
+    expect(hashes(`sshpass "open -p ${value}`, "cli-flag-secret")).toContain(hash(value));
+    expect(hashes(`sshpass x\\" sshpass \\" -p ${value}`, "cli-flag-secret")).toContain(hash(value));
+    const nested = hashes(`sshpass-p${value},sshpass-p${otherValue}`, "cli-flag-secret");
+    expect(nested).toEqual([hash(`${value},sshpass-p${otherValue}`), hash(otherValue)]);
+  });
+
+  it("finds a secret inside and after a very long sshpass chain", () => {
+    const chain = repeatTo("sshpass-p,", 40_000);
+    expect(hashes(`${chain}${value}`, "cli-flag-secret").length).toBeGreaterThan(0);
+    expect(hashes(`${chain} sshpass -p ${value}`, "cli-flag-secret")).toContain(hash(value));
+  });
+
+  // Long chains of labels in one token. Every label starts a token that runs to the end of the line.
+  const chains = [
+    { rule: "markdown-prose-secret", label: "password=", separators: [".", ".", "$", "%", "!"] },
+    { rule: "cli-flag-secret", label: "sshpass-p", separators: [",", ",", "$", "%", "."] },
+  ];
+
+  it.each(chains)("still reports $rule when the start of a long nested value looks like a placeholder", (chain) => {
+    const filler = "a".repeat(128);
+    const unit = `${chain.label}${filler}${chain.separators[0]}`;
+    const tail = `${filler}${value.repeat(20)}`;
+    expect(hashes(`${unit.repeat(30)}${chain.label}${tail}`, chain.rule).length).toBeGreaterThan(0);
+  });
+
+  it.each(chains)("does not let an allowlist entry hide a $rule value reported by its start", (chain) => {
+    const filler = "a".repeat(128);
+    const unit = `${chain.label}${filler}${chain.separators[0]}`;
+    const text = `${unit.repeat(30)}${chain.label}${filler}${value.repeat(20)}`;
+    const allowed = new Set([hash(filler)]);
+    expect(scanTextForSecrets("notes.md", text, allowed).map((f) => [f.rule_id, f.match_hash])).toContainEqual([
+      chain.rule,
+      hash(filler),
+    ]);
+  });
+
+  it.each(chains)("leaves out no line with a nested value that $rule reports on its own", (chain) => {
+    let state = 20_240_817;
+    const random = (limit: number) => {
+      state ^= state << 13;
+      state ^= state >>> 17;
+      state ^= state << 5;
+      state >>>= 0;
+      return state % limit;
+    };
+    const characters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#@^&*+=_-";
+    const words = ["example", "changeme", "test", "correct", "horse", "secret", "xxxx"];
+    const pick = (text: string) => text[random(text.length)]!;
+    const filler = () => {
+      const kind = random(5);
+      if (kind === 0) return pick(characters).repeat(1 + random(40));
+      if (kind === 1) return words[random(words.length)]!;
+      if (kind === 2) return String(random(1_000_000));
+      if (kind === 3) return Array.from({ length: 1 + random(30) }, () => pick(characters)).join("");
+      return chain.separators[random(chain.separators.length)]!;
+    };
+    const reports = (line: string) => scan(line).some((f) => f.rule_id === chain.rule);
+    const missed: string[] = [];
+    let reported = 0;
+    for (let text = 0; text < 2_000; text++) {
+      // Units that are mostly one repeated character use up the line budget before the varied end.
+      const repeated = pick("ax0-");
+      const separator = chain.separators[random(chain.separators.length)]!;
+      const unit = () => `${chain.label}${repeated.repeat(100 + random(60))}${separator}`;
+      const head = unit().repeat(16 + random(8));
+      const varied = Array.from({ length: 1 + random(6) }, filler).join("");
+      const line = `${head}${unit()}${chain.label}${repeated.repeat(random(200))}${varied.repeat(1 + random(12))}`;
+      if (reports(line)) {
+        reported++;
+        continue;
+      }
+      // Nothing was reported, so no value that starts at a later label may be reportable by itself.
+      // The last labels are the ones with the least of the repeated start in front of the varied end.
+      const starts = [...line.matchAll(new RegExp(`\\b${chain.label}`, "g"))].map((found) => found.index).slice(-4);
+      if (starts.some((at) => at > 0 && reports(line.slice(at)))) missed.push(line);
+    }
+    expect(missed).toHaveLength(0);
+    expect(reported).toBeGreaterThan(200);
+  }, 60_000);
+
+  it("accepts a parenthetical qualifier up to 48 characters", () => {
+    const line = (inner: number) => `password (${"x".repeat(inner)}): ${value}`;
+    expect(hashes(line(47), "markdown-prose-secret")).toContain(hash(value));
+    expect(hashes(line(48), "markdown-prose-secret")).toHaveLength(0);
+    expect(hashes(`password for the box (${"x".repeat(47)}): ${value}`, "markdown-prose-secret")).toContain(hash(value));
+    expect(hashes(`password for the box (${"x".repeat(48)}): ${value}`, "markdown-prose-secret")).toHaveLength(0);
+  });
+
+  it("reports passphrases of 4 to 8 words, with or without quotes", () => {
+    const words = ["correct", "horse", "battery", "staple", "purple", "monkey", "copper", "dishwasher", "elephant"];
+    const found = (tail: string) => hashes(`passphrase: ${tail}`, "markdown-prose-secret");
+    expect(found(words.slice(0, 3).join(" "))).toHaveLength(0);
+    for (const count of [4, 8]) {
+      const phrase = words.slice(0, count).join(" ");
+      expect(found(phrase)).toEqual([hash(phrase)]);
+      expect(found(`\u00a0"  ${phrase} " \r`)).toEqual([hash(phrase)]);
+    }
+    expect(found(words.join(" "))).toHaveLength(0);
+    expect(found(`${words.slice(0, 4).join(" ")}.`)).toHaveLength(0);
+  });
+
+  it("keeps every finding of nested labels and finds a secret after a very long chain", () => {
+    const first = ["X9k#mQ2v", "L8pR4"].join("");
+    const second = ["Z7w!nB3c", "T6yH1"].join("");
+    expect(hashes(`password=${first}.password=${second}`, "markdown-prose-secret")).toEqual([
+      hash(`${first}.password=${second}`),
+      hash(second),
+    ]);
+    const chain = repeatTo("password=", 40_000);
+    expect(hashes(`${chain}${value}`, "markdown-prose-secret").length).toBeGreaterThan(0);
+    expect(hashes(`${chain} password: ${value}`, "markdown-prose-secret")).toContain(hash(value));
+  });
+
+  it("reads PEM bodies with tags and comments up to 4096 characters", () => {
+    const header = ["-----BEGIN", "PRIVATE KEY-----"].join(" ");
+    const body = ["MIIEvQIBADANBgkqhkiG9w0B", "AQEFAASCBKcwggSjAgEAAoIB"].join("");
+    for (const text of [
+      `${header}\n${body}  # note`,
+      `${header}\n${body} \t // note`,
+      `${header}<br>${body}<br><br `,
+      `${header}${" ".repeat(100)}<p class="k">${body}</p> <p`,
+    ]) {
+      expect(hashes(text, "private-key-pem")).toEqual([hash(body)]);
+    }
+    expect(hashes(`${header}\n${" ".repeat(4000)}\n${body}`, "private-key-pem")).toEqual([hash(body)]);
+    expect(hashes(`${header}\n${" ".repeat(5000)}\n${body}`, "private-key-pem")).toHaveLength(0);
+  });
+
+  it("reads Kubernetes keys with any amount of blanks before the value", () => {
+    const blanks = " ".repeat(40);
+    const manifest = `kind:${blanks}Secret\nstringData:${blanks}\n  a:${blanks}${value}\n  b:${value}${otherValue}`;
+    const findings = scan(manifest).filter((f) => f.rule_id === "kubernetes-secret");
+    expect(findings.map((f) => [f.line, f.match_hash])).toEqual([
+      [3, hash(value)],
+      [4, hash(`${value}${otherValue}`)],
+    ]);
+    expect(hashes(`kind: Secret\nkind:${blanks}ConfigMap\nstringData:\n  a: ${value}`, "kubernetes-secret")).toHaveLength(0);
+  });
+
+  it("keeps line numbers of same-key values and reports all of them in a long document", () => {
+    const manifest = (secret: string) => `{"kind":"Secret","stringData":{"a":${JSON.stringify(secret)}}}`;
+    const two = scan(`[\n${manifest(value)},\n${manifest(otherValue)}\n]`);
+    expect(two.filter((f) => f.rule_id === "kubernetes-secret").map((f) => f.line)).toEqual([2, 3]);
+
+    const document = (suffix: string) =>
+      `[\n${Array.from({ length: 1500 }, (_, i) => manifest(`${value}${i}${suffix}`)).join(",\n")}\n]`;
+    const plain = scan(document("")).filter((f) => f.rule_id === "kubernetes-secret");
+    expect(plain.map((f) => f.line)).toEqual(Array.from({ length: 1500 }, (_, i) => i + 2));
+    // An escaped value is not found in the source lines. It is still reported, on a line that has its key.
+    expect(hashes(document("\n"), "kubernetes-secret")).toHaveLength(1500);
+  });
+
+  it("finds seed phrases after a label with blanks, quotes and separators", () => {
+    const phrase = "abandon ability able about above absent absorb abstract absurd abuse access accident";
+    for (const text of [
+      `mnemonic "${phrase}"`,
+      `"mnemonic" \t : \t "${phrase}"`,
+      `mnemonic: ${phrase.replaceAll(" ", " ,  ")}`,
+      `mnemonic is\u00a0\u00a0${phrase}`,
+    ]) {
+      expect(hashes(text, "wallet-seed-phrase")).toEqual([hash(phrase)]);
+    }
+  });
+
+  const shapes: Array<[string, (size: number) => string]> = [
+    ["passphrase labels", (n) => `${repeatTo("passphrase= ", n)}x`],
+    ["password labels in one token", (n) => repeatTo("password=", n)],
+    ["password qualifiers", (n) => repeatTo("password for (", n)],
+    ["curl flags", (n) => repeatTo(" -u a:1b2c3d", n)],
+    ["template openers in an npmrc value", (n) => `_authToken=${repeatTo("${", n)}`],
+    ["template openers in a flag value", (n) => `--token=x${repeatTo("$(", n)}`],
+    ["template openers in a backtick value", (n) => `token=\`x${repeatTo("${", n)}\``],
+    ["sshpass words", (n) => repeatTo("sshpass,", n)],
+    ["sshpass password flags", (n) => repeatTo("sshpass-p,", n)],
+    ["sshpass quoted arguments", (n) => `sshpass "${repeatTo('sshpass \\"', n)}"`],
+    ["op reference with blanks", (n) => `kind: Secret\ndata:\n  a: |\n    op://x${" ".repeat(n)}\n    y`],
+    ["kind with blanks", (n) => `kind: Secret\nkind:${" ".repeat(n)}\u2028x`],
+    ["data with blanks", (n) => `kind: Secret\ndata:${" ".repeat(n)}\u2028x`],
+    ["entry with blanks", (n) => `kind: Secret\ndata:\n  a:${" ".repeat(n)}\u2028x`],
+    ["PEM tags", (n) => repeatTo(`-----BEGIN PRIVATE KEY-----${"<p ".repeat(1350)}`, n)],
+    ["PEM headers", (n) => repeatTo("-----BEGIN PRIVATE KEY-----", n)],
+  ];
+
+  it.each(shapes)("takes time in proportion to the length: %s", (_name, shape) => {
+    const best = (text: string) => Math.min(...[1, 2, 3].map(() => measureCpu(() => scan(text)).cpuMs));
+    const small = best(shape(16_384));
+    // Four times the text: about four times the time, with a wide margin for a busy machine.
+    expect(best(shape(65_536))).toBeLessThan(Math.max(10 * small, 500));
+  }, 60_000);
 });

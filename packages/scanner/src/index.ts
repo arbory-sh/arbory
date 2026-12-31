@@ -51,11 +51,129 @@ interface SecretRule {
   /** When true, token is a provider-prefixed secret and uses strict sentinel / >=75% repeated-char placeholder suppression only. */
   providerPrefixRule?: boolean;
   /** Optional custom predicate; return false to suppress false positives. */
-  validate?: (token: string, match: RegExpExecArray, line: string) => boolean;
+  validate?: (token: string, match: RegExpExecArray, line: string, facts: LineFacts) => boolean;
+}
+
+/** Facts about one line that many matches ask for. Each is worked out once, on first use. */
+function createLineFacts(line: string) {
+  let curlEnd: number | undefined;
+  let endsWithSemicolon: boolean | undefined;
+  return {
+    /** End of the first word `curl` in the line, or -1. */
+    curlEnd(): number {
+      if (curlEnd === undefined) {
+        const found = /\bcurl\b/.exec(line);
+        curlEnd = found ? found.index + found[0].length : -1;
+      }
+      return curlEnd;
+    },
+    endsWithSemicolon: (): boolean => (endsWithSemicolon ??= line.trimEnd().endsWith(";")),
+  };
+}
+
+type LineFacts = ReturnType<typeof createLineFacts>;
+
+/** A value to report. `whole` is false when it is only the start of a longer one. */
+interface TokenAnswer {
+  value: string;
+  whole: boolean;
+}
+
+/**
+ * Same answer as the pattern `open [^x]+ close` (x = the first character of `close`) anywhere in the text,
+ * reading each character a bounded number of times.
+ */
+function hasClosedSpan(text: string, open: string, close: string): boolean {
+  let start = text.indexOf(open);
+  while (start !== -1) {
+    const end = text.indexOf(close[0]!, start + open.length);
+    if (end === -1) return false;
+    if (end > start + open.length && text.startsWith(close, end)) return true;
+    // Every opener before `end` reaches the same closing character.
+    start = text.indexOf(open, end);
+  }
+  return false;
+}
+
+/** Same answer as the pattern `open [^}]*$`: an opener follows the last `}`. */
+function hasOpenSpan(text: string, open: string): boolean {
+  return text.indexOf(open, text.lastIndexOf("}") + 1) !== -1;
+}
+
+/** Shannon entropy, as `shannonEntropy` works it out, of the text from a movable start to a fixed end. */
+function createSuffixEntropy(text: string, end: number) {
+  const counts = new Map<number, number>();
+  // Sums over the counts: code points, and c * log2(c) in whole steps so that moving the start adds no error.
+  let total = 0;
+  let weighted = 0;
+  let from = end;
+  const weight = (count: number) => (count > 1 ? Math.round(count * Math.log2(count) * 2 ** 24) : 0);
+  const add = (start: number, stop: number, step: 1 | -1) => {
+    for (let i = start; i < stop; i++) {
+      const code = text.codePointAt(i)!;
+      if (code > 0xffff) i++;
+      const before = counts.get(code) ?? 0;
+      counts.set(code, before + step);
+      total += step;
+      weighted += weight(before + step) - weight(before);
+    }
+  };
+  return (start: number): number => {
+    if (start < from) add(start, from, 1);
+    else add(from, start, -1);
+    from = start;
+    return (total * Math.log2(end - start) - weighted / 2 ** 24) / (end - start);
+  };
+}
+
+/** No check accepts an unquoted token or password with less entropy than this. */
+const MIN_UNQUOTED_SECRET_ENTROPY = 3.0;
+
+/**
+ * For tokens read from one line: a token that starts inside the last one ends where that one ends.
+ * Such tokens are read and checked in full while the budget of the line lasts. After that, one of more than
+ * 128 characters is reported on its entropy alone, by its first 128 characters, so that none is left out.
+ * `trailing` matches the characters that the caller's check strips from the end of a token.
+ */
+function createSharedEndReader(line: string, trailing: RegExp) {
+  let lastStart = 0;
+  let lastEnd = 0;
+  let budget = 8192 + 4 * line.length;
+  let shared: { end: number; entropyFrom: (start: number) => number } | undefined;
+  const isNested = (start: number) => start >= lastStart && start < lastEnd;
+  return {
+    /**
+     * Ask before reading the token at `start`. Undefined: read and check it as usual.
+     * Otherwise this is the answer for it: the value to report, or null for none.
+     */
+    answer(start: number): TokenAnswer | null | undefined {
+      if (!isNested(start)) return undefined;
+      if (budget > 0 || lastEnd - start <= 128) {
+        budget -= lastEnd - start;
+        return undefined;
+      }
+      if (!shared) {
+        let end = lastEnd;
+        while (end > lastStart && trailing.test(line[end - 1]!)) end--;
+        shared = { end, entropyFrom: createSuffixEntropy(line, end) };
+      }
+      let from = start;
+      while (from < shared.end && /\s/.test(line[from]!)) from++;
+      // The margin covers rounding, so that the answer is never stricter than `shannonEntropy`.
+      if (from >= shared.end || shared.entropyFrom(from) < MIN_UNQUOTED_SECRET_ENTROPY - 1e-6) return null;
+      return { value: line.slice(from, Math.min(shared.end, from + 128)), whole: shared.end - from <= 128 };
+    },
+    remember(start: number, end: number): void {
+      if (isNested(start)) return;
+      lastStart = start;
+      lastEnd = end;
+      shared = undefined;
+    },
+  };
 }
 
 const ENV_OR_TEMPLATE_REF_RE =
-  /^\s*(?:\$\{[^}]+\}|\$\{\{[^}]+\}\}|\{\{[^}]+\}\}|\$\([^)\r\n]{1,128}\)|\$[A-Z_][A-Z0-9_]*|%[A-Z_][A-Z0-9_]*%|process\.env\.[A-Za-z_][A-Za-z0-9_]*|process\.env\[[^\]]+\]|os\.environ(?:\.get)?\[[^\]]*\]|os\.getenv\([^)]*\)|ENV\[[^\]]+\]|System\.getenv\([^)]*\)|var\.[A-Za-z_][A-Za-z0-9_]*|<[^>]{1,80}>|op:\/\/\S.*|vault:\S.*)\s*$/;
+  /^\s*(?:\$\{[^}]+\}|\$\{\{[^}]+\}\}|\{\{[^}]+\}\}|\$\([^)\r\n]{1,128}\)|\$[A-Z_][A-Z0-9_]*|%[A-Z_][A-Z0-9_]*%|process\.env\.[A-Za-z_][A-Za-z0-9_]*|process\.env\[[^\]]+\]|os\.environ(?:\.get)?\[[^\]]*\]|os\.getenv\([^)]*\)|ENV\[[^\]]+\]|System\.getenv\([^)]*\)|var\.[A-Za-z_][A-Za-z0-9_]*|<[^>]{1,80}>|op:\/\/\S(?:.*\S)?|vault:\S(?:.*\S)?)\s*$/;
 
 const OFFICIAL_SENTINEL_KEYS = new Set([
   "AKIAIOSFODNN7EXAMPLE",
@@ -255,30 +373,47 @@ function stripLeadingChars(input: string, chars: string): string {
   return start === 0 ? input : input.slice(start);
 }
 
+const asciiSlots = new Int32Array(128);
+
+/** How often each character (code point) of `value` occurs, in the order of first appearance. */
+function countCharacters(value: string): number[] {
+  asciiSlots.fill(0);
+  const counts: number[] = [];
+  let otherSlots: Map<number, number> | undefined;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.codePointAt(i)!;
+    // A slot is the position in `counts` plus one. 0: not seen yet.
+    let slot: number;
+    if (code < 128) {
+      slot = asciiSlots[code]!;
+      if (slot === 0) slot = asciiSlots[code] = counts.push(0);
+    } else {
+      if (code > 0xffff) i++;
+      otherSlots ??= new Map();
+      slot = otherSlots.get(code) ?? 0;
+      if (slot === 0) otherSlots.set(code, (slot = counts.push(0)));
+    }
+    counts[slot - 1]!++;
+  }
+  return counts;
+}
+
+function maxCharCount(value: string): number {
+  let max = 0;
+  for (const count of countCharacters(value)) {
+    if (count > max) max = count;
+  }
+  return max;
+}
+
 function isDominantRepeatedChar(value: string, threshold = 0.75): boolean {
   if (value.length < 6) return false;
-  const counts = new Map<string, number>();
-  let maxCount = 0;
-  for (const ch of value) {
-    const next = (counts.get(ch) ?? 0) + 1;
-    counts.set(ch, next);
-    if (next > maxCount) maxCount = next;
-  }
-  if (maxCount / value.length >= threshold) return true;
+  if (maxCharCount(value) / value.length >= threshold) return true;
 
   // Also catch multi-segment repeated placeholders like xoxb-111111111111-111111111111-aaaaaaaaaaaa
   const segments = value.split(/[-_]/).filter((s) => s.length > 0);
   if (segments.length >= 2 && segments.every((s) => s.length >= 6)) {
-    return segments.every((seg) => {
-      const segCounts = new Map<string, number>();
-      let segMax = 0;
-      for (const ch of seg) {
-        const next = (segCounts.get(ch) ?? 0) + 1;
-        segCounts.set(ch, next);
-        if (next > segMax) segMax = next;
-      }
-      return segMax / seg.length >= threshold;
-    });
+    return segments.every((seg) => maxCharCount(seg) / seg.length >= threshold);
   }
   return false;
 }
@@ -520,7 +655,14 @@ function isDynamicEnvAccess(line: string | undefined, valueStartIdx: number | un
 function isValidGenericSecretToken(
   keyName: string,
   token: string,
-  options?: { isQuoted?: boolean; isUnquoted?: boolean; isColonSeparator?: boolean; line?: string; valueStartIdx?: number },
+  options?: {
+    isQuoted?: boolean;
+    isUnquoted?: boolean;
+    isColonSeparator?: boolean;
+    line?: string;
+    valueStartIdx?: number;
+    facts?: LineFacts;
+  },
 ): boolean {
   if (isNonSecretKeyName(keyName)) return false;
   if (isPlaceholderValue(token)) return false;
@@ -534,7 +676,7 @@ function isValidGenericSecretToken(
       options.isColonSeparator &&
       /^[A-Z][A-Za-z0-9]+$/.test(token) &&
       !/[0-9].*[0-9].*[0-9]/.test(token) &&
-      (options.line?.trimEnd().endsWith(";") ||
+      (options.facts?.endsWithSemicolon() ||
         /^(?:U?[Ii]nt(?:8|16|32|64)|Float(?:32|64)|Big(?:Int|Uint)64)[A-Z]/.test(token))
     ) {
       return false;
@@ -831,7 +973,7 @@ const SECRET_RULES: SecretRule[] = [
     pattern: /_authToken[ \t]*=[ \t]*["']?([^\s"'`]{12,})["']?/i,
     group: 1,
     validate: (token) => {
-      if (/\$\{[^}]+\}|\{\{[^}]+\}\}|%[A-Za-z_][A-Za-z0-9_]*%/.test(token)) return false;
+      if (hasNpmrcReference(token)) return false;
       return token.length >= 16 || (hasMixedCharClasses(token, 2) && shannonEntropy(token) >= 2.8);
     },
   },
@@ -842,7 +984,7 @@ const SECRET_RULES: SecretRule[] = [
     pattern: /(?:^|[/: \t]):?_password[ \t]*=[ \t]*["']?([^\s"'`]{8,})["']?/i,
     group: 1,
     validate: (token) => {
-      if (/\$\{[^}]+\}|\{\{[^}]+\}\}|%[A-Za-z_][A-Za-z0-9_]*%/.test(token)) return false;
+      if (hasNpmrcReference(token)) return false;
       if (/^[A-Za-z0-9+/=]{8,}$/.test(token)) {
         try {
           const decoded = Buffer.from(token, "base64").toString("utf8").trim();
@@ -1082,8 +1224,11 @@ const SECRET_RULES: SecretRule[] = [
     description: "curl command with embedded basic-auth password detected",
     pattern: /(?:^|[ \t])(?:-u|--user)[ \t]+["']?([^:\s"'`]+):([^\s"'`]{6,})["']?/,
     group: 2,
-    validate: (password, match, line) =>
-      /\bcurl\b/.test(line.slice(0, match.index)) && !isPlaceholderValue(password),
+    validate: (password, match, _line, facts) => {
+      // `curl` stands before the flag. The match starts at a blank or at the start of the line.
+      const curlEnd = facts.curlEnd();
+      return curlEnd !== -1 && curlEnd <= match.index && !isPlaceholderValue(password);
+    },
   },
   {
     id: "generic-secret-assignment",
@@ -1092,12 +1237,13 @@ const SECRET_RULES: SecretRule[] = [
     pattern:
       /(?<![A-Za-z0-9_])(?:export[ \t]+)?["']?((?:[A-Za-z0-9_]+[_-])?(?:api[_-]?(?:key|token)|secret[_-]?key|access[_-]?token|auth[_-]?token|private[_-]?key|client[_-]?secret|bot[_-]?token|webhook[_-]?secret|signing[_-]?(?:key|secret)|encryption[_-]?(?:key|secret)|master[_-]?key|session[_-]?secret|jwt[_-]?secret|password|passwd|passphrase|secret|token))["']?(?![A-Za-z0-9_])[ \t]*[:=][ \t]*(?:"([^"\r\n]{12,})"|'([^'\r\n]{12,})'|`([^`\s\r\n]{12,})`|(\$\{[^}\r\n]{1,256}\}|\{\{[^}\r\n]{1,256}\}\})|([^\s"'`,;)}\]]{12,}))/i,
     group: [2, 3, 4, 5, 6],
-    validate: (token, match, line) => {
+    validate: (token, match, line, facts) => {
       // Never treat bash parameter expansion (${VAR:?msg}) or template expressions as key=value assignments
       const prefix = line.slice(Math.max(0, match.index - 512), match.index);
-      if (/\$\{[^}]*$/.test(prefix) || /\{\{[^}]*$/.test(prefix)) return false;
+      if (hasOpenSpan(prefix, "${") || hasOpenSpan(prefix, "{{")) return false;
       // Ignore JS backtick template literals containing ${...} (e.g. `ek_sess_${randomBytes(...)}`)
-      if (match[4] !== undefined && /\$\{[^}\r\n]+\}/.test(token)) return false;
+      // A backtick token has no whitespace, so it has no line break.
+      if (match[4] !== undefined && hasClosedSpan(token, "${", "}")) return false;
       const isQuoted = match[2] !== undefined || match[3] !== undefined;
       const isUnquoted = match[6] !== undefined;
       const valueStartIdx = match.index + match[0].length - token.length;
@@ -1108,10 +1254,17 @@ const SECRET_RULES: SecretRule[] = [
         isColonSeparator,
         line,
         valueStartIdx,
+        facts,
       });
     },
   },
 ];
+
+const NPMRC_PERCENT_REFERENCE_RE = /%[A-Za-z_][A-Za-z0-9_]*%/;
+
+function hasNpmrcReference(token: string): boolean {
+  return hasClosedSpan(token, "${", "}") || hasClosedSpan(token, "{{", "}}") || NPMRC_PERCENT_REFERENCE_RE.test(token);
+}
 
 const COMPILED_SECRET_RULES = SECRET_RULES.map((rule) => ({
   rule,
@@ -1273,13 +1426,9 @@ const SEED_PLACEHOLDER_WORDS = new Set(["word", "example", "sample", "test", "to
 
 export function shannonEntropy(input: string): number {
   if (!input) return 0;
-  const counts = new Map<string, number>();
-  for (const ch of input) {
-    counts.set(ch, (counts.get(ch) ?? 0) + 1);
-  }
   let entropy = 0;
   const len = input.length;
-  for (const count of counts.values()) {
+  for (const count of countCharacters(input)) {
     const p = count / len;
     entropy -= p * Math.log2(p);
   }
@@ -1903,12 +2052,17 @@ const CLI_FLAG_NON_SECRET_PREFIX_RE =
 const CLI_FLAG_SECRET_NAME_RE =
   /^(?:[a-z0-9]+-){0,3}(?:token|api-?key|secret-?key|private-?key|client-?secret|webhook-?secret|signing-?secret|encryption-?secret|master-?key|password|passwd|passphrase|secret)$/;
 const CLI_FLAG_SCAN_RE = /--([a-z][a-z0-9_-]{1,40})(?:=|[ \t]+)/gi;
-const CLI_ENV_TEMPLATE_INSIDE_RE =
-  /\$\{[^}]+\}|\$\([^)]+\)|\{\{[^}]+\}\}|%[A-Za-z_][A-Za-z0-9_]*%|(?:^|\s)\$[A-Za-z_][A-Za-z0-9_]*(?:\s|$)/;
+const CLI_ENV_VARIABLE_INSIDE_RE = /%[A-Za-z_][A-Za-z0-9_]*%|(?:^|\s)\$[A-Za-z_][A-Za-z0-9_]*(?:\s|$)/;
 
+function startsTemplate(line: string, at: number): boolean {
+  return line.startsWith("$(", at) || line.startsWith("${", at) || line.startsWith("{{", at);
+}
+
+/** `maxEnd` cuts off an unquoted value. A quoted value is always read up to its closing quote. */
 function extractCliArgValue(
   line: string,
   valStart: number,
+  maxEnd = line.length,
 ): { value: string; isQuoted: boolean; nextPos: number } | null {
   if (valStart >= line.length) return null;
   const first = line[valStart]!;
@@ -1935,12 +2089,10 @@ function extractCliArgValue(
     return null;
   }
 
-  if (line.startsWith("$(", valStart) || line.startsWith("${", valStart) || line.startsWith("{{", valStart)) {
-    return null;
-  }
+  if (startsTemplate(line, valStart)) return null;
 
   let end = valStart;
-  while (end < line.length) {
+  while (end < maxEnd) {
     const ch = line[end]!;
     if (
       ch === " " ||
@@ -1970,7 +2122,8 @@ function isValidCliSecretValue(flagName: string, rawVal: string, isQuoted: boole
   if (!isQuoted && val.startsWith("-")) return false;
   if (isEnvOrTemplateReference(val)) return false;
   if (/^\s*(?:\$|%[^%\s]+%|<[^>]+>|\{\{)/.test(val)) return false;
-  if (CLI_ENV_TEMPLATE_INSIDE_RE.test(val)) return false;
+  if (hasClosedSpan(val, "${", "}") || hasClosedSpan(val, "$(", ")") || hasClosedSpan(val, "{{", "}}")) return false;
+  if (CLI_ENV_VARIABLE_INSIDE_RE.test(val)) return false;
   if (/^(?:\/|~\/|\.\.?\/|[A-Za-z]:\\|https?:\/\/)/i.test(val)) return false;
   if (/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/.test(val)) return false;
   if (isPlaceholderValue(val) || WEAK_PLACEHOLDER_PASS_RE.test(val) || isDominantRepeatedChar(val, 0.75)) {
@@ -2040,6 +2193,24 @@ function scanCliSecretFlags(
 
   if (line.includes("sshpass")) {
     const sshpassRe = /\bsshpass\b/g;
+    const passwords = createSharedEndReader(line, /\s/);
+    let lastPasswordStart = -1;
+    // Per quote character: where the last search for a closing quote started, and what it found (-1: nothing).
+    // A quote of the same kind between the two closes at the same place.
+    const closingQuotes = new Map<string, { from: number; close: number }>();
+    /** Where a skipped argument ends, or null when there is none to skip as a whole. */
+    const skippedArgEnd = (start: number, limit: number): number | null => {
+      const quote = line[start]!;
+      const known = closingQuotes.get(quote);
+      if (known && start >= known.from && (known.close === -1 || start < known.close)) {
+        return known.close === -1 ? null : known.close + 1;
+      }
+      const arg = extractCliArgValue(line, start, limit);
+      if (quote === '"' || quote === "'" || quote === "`") {
+        closingQuotes.set(quote, { from: start, close: arg ? arg.nextPos - 1 : -1 });
+      }
+      return arg ? arg.nextPos : null;
+    };
     let sm: RegExpExecArray | null;
     while ((sm = sshpassRe.exec(line)) !== null) {
       let i = sm.index + sm[0].length;
@@ -2055,8 +2226,19 @@ function scanCliSecretFlags(
           if (valStart < limit && (line[valStart] === " " || line[valStart] === "\t")) {
             while (valStart < limit && (line[valStart] === " " || line[valStart] === "\t")) valStart++;
           }
-          const extracted = extractCliArgValue(line, valStart);
-          if (extracted && isValidCliSecretValue("password", extracted.value, extracted.isQuoted)) {
+          // A value that was just checked gives the same finding again.
+          if (valStart === lastPasswordStart) break;
+          lastPasswordStart = valStart;
+          let password = passwords.answer(valStart);
+          if (password === undefined) {
+            const extracted = extractCliArgValue(line, valStart);
+            if (extracted && !extracted.isQuoted) passwords.remember(valStart, extracted.nextPos);
+            const valid = extracted && isValidCliSecretValue("password", extracted.value, extracted.isQuoted);
+            password = valid ? { value: extracted.value.trim(), whole: true } : null;
+          } else if (startsTemplate(line, valStart)) {
+            password = null;
+          }
+          if (password !== null) {
             pushFinding(
               findings,
               seen,
@@ -2065,19 +2247,21 @@ function scanCliSecretFlags(
               "cli-flag-secret",
               "high",
               "Inline sshpass password detected",
-              extracted.value.trim(),
-              allowlistHashes,
+              password.value,
+              // An allowlist entry for the start of a value must not hide the whole value.
+              password.whole ? allowlistHashes : undefined,
             );
           }
           break;
         }
 
-        const arg = extractCliArgValue(line, i);
-        if (!arg) {
+        // An unquoted argument that reaches `limit` ends the loop, so it is not read further.
+        const argEnd = skippedArgEnd(i, limit);
+        if (argEnd === null) {
           i++;
           while (i < limit && line[i] !== " " && line[i] !== "\t") i++;
         } else {
-          i = arg.nextPos;
+          i = argEnd;
         }
       }
     }
@@ -2089,6 +2273,19 @@ const PROSE_SECRET_LABEL_RE =
 const PROSE_QUALIFIER_PREP_RE = /^(?:for|on|to|of|at|in)[ \t]+/i;
 const PROSE_TECH_UNIT_RE = /^\d+-(?:bit|byte|char(?:acter)?|word|day|hour|minute|second|month|year|step|factor|digit)s?$/i;
 const PROSE_TECH_SPEC_RE = /^(?:base64|utf-8|aes-\d+|sha-\d+|rsa-\d+|tls-\d+|http-\d+)$/i;
+
+/**
+ * Matches at `lastIndex` every rest of a line that `isValidDicewarePassphrase` can accept: 4 to 8 words,
+ * with or without one pair of quotes. It reads at most that many words.
+ */
+const DICEWARE_TAIL_RE =
+  /\s*(?:[a-z]{3,12}(?:[ \t]+[a-z]{3,12}){3,7}|(["'`])\s*[a-z]{3,12}(?:[ \t]+[a-z]{3,12}){3,7}\s*\1)\s*$/y;
+
+/** Index of the first `)` after `open` that is at most 48 characters away, or -1. */
+function findNearCloseParen(line: string, open: number): number {
+  const offset = line.slice(open + 1, open + 49).indexOf(")");
+  return offset === -1 ? -1 : open + 1 + offset;
+}
 
 function isValidDicewarePassphrase(rawTail: string): string | null {
   let trimmed = rawTail.trim();
@@ -2151,6 +2348,7 @@ function scanMarkdownProseSecrets(
   if (!/(?:pass|key|token|secret)/i.test(line)) return;
 
   PROSE_SECRET_LABEL_RE.lastIndex = 0;
+  const tokens = createSharedEndReader(line, /[.,;!?)]/);
   let m: RegExpExecArray | null;
   while ((m = PROSE_SECRET_LABEL_RE.exec(line)) !== null) {
     const label = m[1] ?? "";
@@ -2163,7 +2361,7 @@ function scanMarkdownProseSecrets(
 
     // Optional parenthetical qualifier e.g. `(temporary)`
     if (p < line.length && line[p] === "(") {
-      const closeParen = line.indexOf(")", p + 1);
+      const closeParen = findNearCloseParen(line, p);
       if (closeParen !== -1 && closeParen - p <= 48 && !/[.!?;]/.test(line.slice(p, closeParen))) {
         hasQualifier = true;
         p = closeParen + 1;
@@ -2187,7 +2385,7 @@ function scanMarkdownProseSecrets(
           break;
         }
         if (ch === "(") {
-          const closeParen = line.indexOf(")", q + 1);
+          const closeParen = findNearCloseParen(line, q);
           if (closeParen === -1 || closeParen - q > 48) break;
           q = closeParen + 1;
           while (q < qLimit && (line[q] === " " || line[q] === "\t")) q++;
@@ -2211,7 +2409,7 @@ function scanMarkdownProseSecrets(
 
     while (p < line.length && (line[p] === " " || line[p] === "\t")) p++;
     if (p < line.length && line[p] === "(") {
-      const closeParen = line.indexOf(")", p + 1);
+      const closeParen = findNearCloseParen(line, p);
       if (closeParen !== -1 && closeParen - p <= 48 && !/[.!?;]/.test(line.slice(p, closeParen))) {
         hasQualifier = true;
         p = closeParen + 1;
@@ -2261,7 +2459,8 @@ function scanMarkdownProseSecrets(
       continue;
     }
 
-    if (isColonOrEquals && /passphrase/i.test(label)) {
+    DICEWARE_TAIL_RE.lastIndex = p;
+    if (isColonOrEquals && /passphrase/i.test(label) && DICEWARE_TAIL_RE.test(line)) {
       const diceware = isValidDicewarePassphrase(line.slice(p));
       if (diceware) {
         pushFinding(
@@ -2279,13 +2478,18 @@ function scanMarkdownProseSecrets(
       }
     }
 
-    let tokEnd = p;
-    while (tokEnd < line.length && /[A-Za-z0-9+/=._!@#$%^&*-]/.test(line[tokEnd]!)) {
-      tokEnd++;
+    let secret = tokens.answer(p);
+    if (secret === undefined) {
+      let tokEnd = p;
+      while (tokEnd < line.length && /[A-Za-z0-9+/=._!@#$%^&*-]/.test(line[tokEnd]!)) {
+        tokEnd++;
+      }
+      tokens.remember(p, tokEnd);
+      const rawTok = line.slice(p, tokEnd);
+      const cleaned = stripTrailingChars(rawTok, ".,;!?)");
+      secret = isValidProseToken(label, cleaned, false, hasQualifier) ? { value: cleaned, whole: true } : null;
     }
-    const rawTok = line.slice(p, tokEnd);
-    const cleaned = stripTrailingChars(rawTok, ".,;!?)");
-    if (isValidProseToken(label, cleaned, false, hasQualifier)) {
+    if (secret !== null) {
       pushFinding(
         findings,
         seen,
@@ -2294,8 +2498,9 @@ function scanMarkdownProseSecrets(
         "markdown-prose-secret",
         "medium",
         "Credential detected in labeled Markdown/prose note",
-        cleaned,
-        allowlistHashes,
+        secret.value,
+        // An allowlist entry for the start of a value must not hide the whole value.
+        secret.whole ? allowlistHashes : undefined,
       );
     }
   }
@@ -2426,8 +2631,10 @@ function isClearPemPlaceholder(cleaned: string): boolean {
 const PEM_BASE64_RUN_GLOBAL_RE = /[A-Za-z0-9+/]{14,}(?:={1,2}|[A-Za-z0-9+/]{2})/g;
 
 function extractPemBodyToken(rawBody: string, hasEnd: boolean): string | null {
-  const normalized = rawBody
-    .replace(/<\/?(?:br|p|div|span|pre|code|blockquote)\b[^>]*>/gi, "\n")
+  // A tag ends with `>`, so none reaches past the last one.
+  const tagEnd = rawBody.lastIndexOf(">") + 1;
+  const withoutTags = rawBody.slice(0, tagEnd).replace(/<\/?(?:br|p|div|span|pre|code|blockquote)\b[^>]*>/gi, "\n");
+  const normalized = (withoutTags + rawBody.slice(tagEnd))
     .replace(/\\\\[rn]|\\[rn]/g, "\n")
     .replace(/\\\\t|\\t/g, " ")
     .replace(/["'`][ \t]*[+.][ \t]*(?:\r?\n[ \t]*)?["'`]/g, "")
@@ -2443,7 +2650,7 @@ function extractPemBodyToken(rawBody: string, hasEnd: boolean): string | null {
     const rawTrimmed = (bodyLines[i] ?? "").trim();
     if (i === 0 && (rawTrimmed.startsWith("#") || rawTrimmed.startsWith("//"))) continue;
     // Strip trailing inline comment on body lines
-    s = s.replace(/[ \t]+(?:#|\/\/).*$/, "").trim();
+    s = s.replace(/(?<![ \t])[ \t]+(?:#|\/\/).*$/, "").trim();
     if (!s || isClearPemPlaceholder(s)) continue;
 
     PEM_BASE64_RUN_GLOBAL_RE.lastIndex = 0;
@@ -2477,12 +2684,12 @@ function scanPemPrivateKeys(
     let headerMatch: RegExpExecArray | null;
     while ((headerMatch = PEM_PRIVATE_KEY_HEADER_GLOBAL_RE.exec(line)) !== null) {
       const afterHeaderCol = headerMatch.index + headerMatch[0].length;
-      const tailParts = [line.slice(afterHeaderCol)];
+      let tail = line.slice(afterHeaderCol, afterHeaderCol + 4096);
       const limit = Math.min(lines.length, idx + 21);
-      for (let j = idx + 1; j < limit; j++) {
-        tailParts.push(lines[j] ?? "");
+      for (let j = idx + 1; j < limit && tail.length < 4096; j++) {
+        tail += `\n${(lines[j] ?? "").slice(0, 4096)}`;
       }
-      const windowText = tailParts.join("\n").slice(0, 4096);
+      const windowText = tail.slice(0, 4096);
 
       const endMatch = PEM_END_RE.exec(windowText);
       const nextBeginMatch = PEM_PRIVATE_KEY_HEADER_RE.exec(windowText);
@@ -2862,6 +3069,8 @@ interface BalancedFlowRegion {
 interface KeyLineIndex {
   byKey: Map<string, number | number[]>;
   cursors: Map<string, number>;
+  /** Characters that line lookups may still read. After that, a lookup returns its "not found" line. */
+  budget: number;
 }
 
 type ResolveSecretLine = (key: string, value: string, fallbackLine: number) => number;
@@ -3310,8 +3519,10 @@ function buildKeyLineIndex(
   const byKey = new Map<string, number | number[]>();
   const keyRe = /(?:^|[{,\s[])(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|'')+)'|([A-Za-z0-9_.-]+))[ \t]*:/g;
   const maxIdx = Math.min(endLineIdx, lines.length - 1);
+  let budget = 8_000_000;
   for (let i = startLineIdx; i <= maxIdx; i++) {
     const line = lines[i] ?? "";
+    budget += 64 * line.length;
     if (!line.includes(":")) continue;
     keyRe.lastIndex = 0;
     let m: RegExpExecArray | null;
@@ -3335,7 +3546,7 @@ function buildKeyLineIndex(
       addKeyLineEntry(byKey, key, i);
     }
   }
-  return { byKey, cursors: new Map() };
+  return { byKey, cursors: new Map(), budget };
 }
 
 function findLineForKeyValue(
@@ -3353,14 +3564,19 @@ function findLineForKeyValue(
     return entry >= minLineIdx && entry <= maxLineIdx ? entry + 1 : fallbackLine;
   }
   const hasSubRange = minLineIdx > 0 || maxLineIdx < lines.length - 1;
+  const lineHasValue = (lineIdx: number): boolean => {
+    const line = lines[lineIdx] ?? "";
+    index.budget -= line.length + 32;
+    return line.includes(value);
+  };
   if (!hasSubRange) {
     const startCursor = index.cursors.get(key) ?? 0;
     for (let pass = 0; pass < 2; pass++) {
       const from = pass === 0 ? startCursor : 0;
       const to = pass === 0 ? entry.length : startCursor;
-      for (let idx = from; idx < to; idx++) {
+      for (let idx = from; idx < to && index.budget > 0; idx++) {
         const lineIdx = entry[idx]!;
-        if ((lines[lineIdx] ?? "").includes(value)) {
+        if (lineHasValue(lineIdx)) {
           index.cursors.set(key, idx + 1 < entry.length ? idx + 1 : 0);
           return lineIdx + 1;
         }
@@ -3384,16 +3600,16 @@ function findLineForKeyValue(
     startCursor >= lo && startCursor < entry.length && entry[startCursor]! <= maxLineIdx
       ? startCursor
       : lo;
-  for (let idx = effectiveStart; idx < entry.length && entry[idx]! <= maxLineIdx; idx++) {
+  for (let idx = effectiveStart; idx < entry.length && entry[idx]! <= maxLineIdx && index.budget > 0; idx++) {
     const lineIdx = entry[idx]!;
-    if ((lines[lineIdx] ?? "").includes(value)) {
+    if (lineHasValue(lineIdx)) {
       index.cursors.set(key, idx + 1 < entry.length ? idx + 1 : lo);
       return lineIdx + 1;
     }
   }
-  for (let idx = lo; idx < effectiveStart; idx++) {
+  for (let idx = lo; idx < effectiveStart && index.budget > 0; idx++) {
     const lineIdx = entry[idx]!;
-    if ((lines[lineIdx] ?? "").includes(value)) {
+    if (lineHasValue(lineIdx)) {
       index.cursors.set(key, idx + 1 < entry.length ? idx + 1 : lo);
       return lineIdx + 1;
     }
@@ -3783,7 +3999,7 @@ function scanJsonK8sNode(
 }
 
 const K8S_YAML_KIND_SECRET_RE = /^[ \t]*(?:-[ \t]+)?["']?kind["']?[ \t]*:[ \t]*["']?Secret["']?[ \t]*(?:#.*)?$/;
-const K8S_YAML_KIND_OTHER_RE = /^[ \t]*(?:-[ \t]+)?["']?kind["']?[ \t]*:[ \t]*(.+)$/;
+const K8S_YAML_KIND_OTHER_RE = /^[ \t]*(?:-[ \t]+)?["']?kind["']?[ \t]*:.+$/;
 const K8S_YAML_DOC_SEP_RE = /^(?:---|\.\.\.)(?:[ \t]|$)/;
 const K8S_YAML_BLOCK_SCALAR_RE = /^(?:\||>)[+-]?\d*$|^(?:\||>)\d*[+-]?$/;
 
@@ -4079,7 +4295,7 @@ function scanKubernetesSecrets(
     }
 
     if (!inSection) {
-      const sectionMatch = /^([ \t]*(?:-[ \t]+)?)["']?(data|stringData)["']?[ \t]*:[ \t]*(.*)$/.exec(line);
+      const sectionMatch = /^([ \t]*(?:-[ \t]+)?)["']?(data|stringData)["']?[ \t]*:(.*)$/.exec(line);
       if (sectionMatch) {
         inSection = true;
         sectionIndent = (sectionMatch[1] ?? "").length;
@@ -4106,7 +4322,7 @@ function scanKubernetesSecrets(
     }
 
     const entryMatch =
-      /^[ \t]+(?:"(?:[^"\\\r\n]|\\.)+"|'(?:[^'\\\r\n]|'')+'|[A-Za-z0-9_.-]+)[ \t]*:[ \t]*(.*)$/.exec(line);
+      /^[ \t]+(?:"(?:[^"\\\r\n]|\\.)+"|'(?:[^'\\\r\n]|'')+'|[A-Za-z0-9_.-]+)[ \t]*:(.*)$/.exec(line);
     if (!entryMatch) continue;
     const rawVal = stripYamlInlineComment(entryMatch[1] ?? "");
     if (K8S_YAML_BLOCK_SCALAR_RE.test(rawVal)) {
@@ -4165,13 +4381,22 @@ function extractValidSeedWords(raw: string): string[] | null {
   return isValidSeedWordSequence(words) ? words : null;
 }
 
+const SEED_SEPARATOR_RUN_RE = /[\s,]+/y;
+const SEED_WORD_RUN_RE = /[^\s,]+/y;
+
+/** Where the run that the sticky pattern matches at `pos` ends, or `pos` when there is none. */
+function skipRun(run: RegExp, text: string, pos: number): number {
+  run.lastIndex = pos;
+  return run.test(text) ? run.lastIndex : pos;
+}
+
 function extractSeedCandidateFromSameLine(
   line: string,
   ctxEndIdx: number,
 ): { words: string[] | null; consumedEnd: number } {
   const boundedAfter = line.slice(ctxEndIdx, Math.min(line.length, ctxEndIdx + 640));
   // 1. Quoted value after context (handles JSON `"mnemonic": "w1 ... w12", "other": 1` and prose)
-  const quotedOpen = /^[ \t"']*[:=]?[ \t]*(["'`])/.exec(boundedAfter);
+  const quotedOpen = /^[ \t"']*(?:[:=][ \t]*)?(["'`])/.exec(boundedAfter);
   if (quotedOpen) {
     const quoteChar = quotedOpen[1]!;
     const valStart = ctxEndIdx + quotedOpen[0].length;
@@ -4218,7 +4443,7 @@ function extractSeedCandidateFromSameLine(
     let pos = 0;
     let lastValidEnd = valStart;
     while (pos < tail.length) {
-      while (pos < tail.length && /[\s,]/.test(tail[pos]!)) pos++;
+      pos = skipRun(SEED_SEPARATOR_RUN_RE, tail, pos);
       if (pos >= tail.length) break;
       // Skip optional bullet or `1.` / `2)` numbering
       if (words.length === 0 && (tail[pos] === "-" || tail[pos] === "*") && pos + 1 < tail.length && /[ \t]/.test(tail[pos + 1]!)) {
@@ -4230,8 +4455,7 @@ function extractSeedCandidateFromSameLine(
         pos += numMatch[0].length;
         continue;
       }
-      let wEnd = pos;
-      while (wEnd < tail.length && !/[\s,]/.test(tail[wEnd]!)) wEnd++;
+      const wEnd = skipRun(SEED_WORD_RUN_RE, tail, pos);
       let tok = tail.slice(pos, wEnd);
       if (words.length === 0) tok = stripLeadingChars(tok, "\"'`[(");
       const cleanedTok = stripTrailingChars(tok, "\"'`]).!;");
@@ -4646,6 +4870,7 @@ function scanLineRules(
   seen: Set<string>,
   allowlistHashes?: ReadonlySet<string>,
 ): void {
+  const facts = createLineFacts(line);
   for (const { rule, globalRe } of COMPILED_SECRET_RULES) {
     globalRe.lastIndex = 0;
     let m: RegExpExecArray | null;
@@ -4656,7 +4881,7 @@ function scanLineRules(
       } else if (!rule.customPlaceholderCheck && isPlaceholderValue(token)) {
         continue;
       }
-      if (rule.validate && !rule.validate(token, m, line)) continue;
+      if (rule.validate && !rule.validate(token, m, line, facts)) continue;
 
       pushFinding(
         findings,
