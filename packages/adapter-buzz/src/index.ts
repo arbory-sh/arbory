@@ -2561,6 +2561,8 @@ function* planBuzzPack(
         }
 
         // Chunked across multiple NIP-AE records (`-p1..pN`) within 255-byte slug & 65,535-byte JSON limits
+        // Known limit (see SECURITY.md): each part and each border window is scanned, but not the whole file as
+        // one text, so a secret whose context is in neither its part nor its window is not found here.
         const ranges: PlannedEngramRange[] = [];
         const borderScan = new BorderScan();
         let part = 1;
@@ -3111,6 +3113,9 @@ export async function listBuzzMove(
  * 1. A spec-compliant Buzz Persona Pack (`.plugin/plugin.json`, `personas/<slug>.persona.md`, `skills/`)
  * 2. Unsigned `NIP-AP` (`kind:30175`) persona event JSON (zero `env_vars` / secrets, `<= 65,535` bytes)
  * 3. `NIP-AE` (`kind:30174`) plaintext engram bodies (`core` + `mem/*`) ready for local NIP-44 signing
+ *
+ * This function is synchronous. The CLI uses it for relay import. Code that serves requests must use
+ * `streamBuzzPack`, which gives other work a turn between its steps.
  */
 export function importBundleToBuzzPack(
   bundle: BundlePayload,
