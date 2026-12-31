@@ -77,6 +77,8 @@ export const HEX_64_RE = /^[0-9a-f]{64}$/;
 const ALLOWED_HOOK_NAMES = new Set(["on_start", "on_stop", "on_message"]);
 const ALLOWED_RESPOND_TO_KEYS = new Set(["mentions", "keywords", "all_messages"]);
 const PERSONA_BODY_WRAPPER_OVERHEAD_BYTES = 2; // leading "\n" + trailing "\n" after closing "---\n"
+// A split memory file of up to this `length` is also scanned as one text. The limit keeps one scan step bounded.
+const FULL_SCAN_MAX_CHARS = 256 * 1024;
 
 // Allowed keys in Buzz `.persona.md` frontmatter (`#[serde(deny_unknown_fields)]`)
 const ALLOWED_PERSONA_FRONTMATTER_KEYS = new Set([
@@ -2561,8 +2563,9 @@ function* planBuzzPack(
         }
 
         // Chunked across multiple NIP-AE records (`-p1..pN`) within 255-byte slug & 65,535-byte JSON limits
-        // Known limit (see SECURITY.md): each part and each border window is scanned, but not the whole file as
-        // one text, so a secret whose context is in neither its part nor its window is not found here.
+        // Each part and each border window is scanned, and a split file of up to FULL_SCAN_MAX_CHARS also as one
+        // text. Known limit (see SECURITY.md): a longer file is not, so a secret whose context is in neither its
+        // part nor its window is not found here.
         const ranges: PlannedEngramRange[] = [];
         const borderScan = new BorderScan();
         let part = 1;
@@ -2591,6 +2594,11 @@ function* planBuzzPack(
           assignedPartSlugs.push(partSlug);
           startIdx = fitted.endIdx;
           part++;
+        }
+        if (ranges.length > 1 && text.length <= FULL_SCAN_MAX_CHARS) {
+          const fullLabel = `buzz-nip-ae-engrams.jsonl#part1..part${ranges.length}`;
+          assertNoSecrets(fullLabel, text, () => [entry.runtime_path]);
+          yield { pause: true };
         }
         engramSources.push({ entry, ranges });
         memoryStats.set(entry.bundle_path, { total: 1, split: part - 1 > 1 ? 1 : 0, to_file: 0 });
